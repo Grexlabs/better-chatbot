@@ -63,3 +63,4 @@ public/uploads
 node-compile-cache/
 tsx-0/
 .env*
+!.env.example

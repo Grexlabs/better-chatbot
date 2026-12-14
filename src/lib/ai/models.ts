@@ -42,6 +42,108 @@ const ovh = createOpenAICompatible({
   fetch: stripAuthFetch,
 });
 
+// llmchat streams valid OpenAI chunks plus vendor extras the AI SDK's chunk
+// schema rejects: every chunk carries `p` / `usage.neurons`, choices carry
+// `token_ids` / `stop_reason`, and the stream ends with a bare
+// `{"response":"","usage":{...}}` object that has no `id`/`object`/`choices`
+// (that final one is what surfaced as `Type validation failed`). We rewrite
+// chunks on the fly so nothing is buffered — TTFB is preserved.
+const sanitizeSse = (res: Response, model?: string): Response => {
+  const body = res.body;
+  if (!body) return res;
+
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+
+  let buffer = "";
+  let meta = { id: "", created: 0, model: "" };
+
+  const clean = (line: string): string | null => {
+    if (!line.startsWith("data:")) return line;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") return line;
+
+    let d: any;
+    try {
+      d = JSON.parse(payload);
+    } catch {
+      return line;
+    }
+    if (!d || typeof d !== "object") return line;
+
+    if (!("choices" in d) && !("object" in d)) {
+      // Trailing usage-only trailer: rebuild it as a standard final chunk.
+      if (!d.usage) return null;
+      if (typeof d.usage === "object" && d.usage !== null) {
+        delete d.usage.neurons;
+      }
+      return `data: ${JSON.stringify({
+        id: meta.id || "chatcmpl-llmchat",
+        object: "chat.completion.chunk",
+        created: meta.created || Math.floor(Date.now() / 1000),
+        model: meta.model || model || "unknown",
+        choices: [],
+        usage: d.usage,
+      })}`;
+    }
+
+    if (typeof d.id === "string") meta.id = d.id;
+    if (typeof d.created === "number") meta.created = d.created;
+    if (typeof d.model === "string") meta.model = d.model;
+
+    delete d.p;
+    delete d.response;
+    delete d.prompt_text;
+    delete d.prompt_token_ids;
+
+    if (Array.isArray(d.choices)) {
+      for (const choice of d.choices) {
+        if (choice && typeof choice === "object") {
+          delete choice.token_ids;
+          delete choice.stop_reason;
+        }
+      }
+    }
+    if (d.usage && typeof d.usage === "object") delete d.usage.neurons;
+
+    return `data: ${JSON.stringify(d)}`;
+  };
+
+  (async () => {
+    const reader = body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let nl = buffer.indexOf("\n");
+        while (nl >= 0) {
+          const line = buffer.slice(0, nl);
+          buffer = buffer.slice(nl + 1);
+          const out = clean(line);
+          if (out !== null) await writer.write(encoder.encode(`${out}\n`));
+          nl = buffer.indexOf("\n");
+        }
+      }
+      if (buffer) {
+        const out = clean(buffer);
+        if (out !== null) await writer.write(encoder.encode(`${out}\n`));
+      }
+      await writer.close();
+    } catch (error) {
+      await writer.abort(error).catch(() => undefined);
+    }
+  })();
+
+  return new Response(readable, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
+};
+
 // Keyless Cloudflare-Workers relay (llmchat.in).
 // The AI SDK always POSTs `${baseURL}/chat/completions`, but this upstream
 // only accepts `POST /inference/stream` with the model passed as a *query*
@@ -90,7 +192,7 @@ const llmchatFetch: typeof globalThis.fetch = async (input, init) => {
     return new Response(text, { status: res.status, headers: res.headers });
   }
 
-  return res;
+  return sanitizeSse(res, model);
 };
 
 const llmchat = createOpenAICompatible({

@@ -38,6 +38,32 @@ const hostnameOf = (url: string) => {
   }
 };
 
+// Tavily reports failures as `{"detail":{"error":"..."}}`, so a naive
+// `new Error(data.detail)` yields "[object Object]" in the UI. Walk the
+// envelope until we hit a string.
+const messageOf = (value: unknown): string | undefined => {
+  if (value == null) return undefined;
+  if (typeof value === "string") return value.trim() || undefined;
+  if (typeof value === "object") {
+    const nested = value as Record<string, unknown>;
+    return (
+      messageOf(nested.error) ??
+      messageOf(nested.message) ??
+      messageOf(nested.detail) ??
+      safeJson(value)
+    );
+  }
+  return String(value);
+};
+
+const safeJson = (value: unknown) => {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return undefined;
+  }
+};
+
 // Tavily ships the snippet inline in `content`, which is often a long
 // markdown document. The chat UI renders a one-liner, so trim at the first
 // structural break and fall back to a hard cut.
@@ -81,7 +107,12 @@ const tavilySearch = async (opts: {
 
   const res = await fetch(TAVILY_ENDPOINT, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      // Required: without this header Tavily answers HTTP 401 even for the
+      // keyless tier.
+      "X-Tavily-Access-Mode": "keyless",
+    },
     body: JSON.stringify({
       query,
       max_results: Math.min(Math.max(maxResults, 1), 20),
@@ -99,13 +130,17 @@ const tavilySearch = async (opts: {
     data = JSON.parse(text);
   } catch {
     throw new Error(
-      res.ok ? "Tavily returned an unreadable response" : `Tavily HTTP ${res.status}`,
+      res.ok
+        ? "Tavily returned an unreadable response"
+        : `Tavily HTTP ${res.status}`,
     );
   }
 
   if (!res.ok || data.error || data.detail) {
     throw new Error(
-      data.detail || data.error || `Tavily HTTP ${res.status}`,
+      messageOf(data.detail) ??
+        messageOf(data.error) ??
+        `Tavily HTTP ${res.status}`,
     );
   }
 

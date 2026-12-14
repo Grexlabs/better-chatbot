@@ -151,7 +151,9 @@
       "workspace": "Área de trabajo",
       "openWorkspace": "Abrir explorador de archivos",
       "workspaceHelp": "Cómo usar el área de trabajo",
-      "workspaceInfo": "Usa las herramientas de archivos para crear, leer, editar y gestionar archivos en tu área de trabajo. Los archivos se almacenan de forma segura en la nube."
+      "workspaceInfo": "Usa las herramientas de archivos para crear, leer, editar y gestionar archivos en tu área de trabajo. Los archivos se almacenan de forma segura en la nube.",
+      "webSearchError": "No se pudo buscar en la web",
+      "viewSources": "Ver fuentes"
     },
     "VoiceChat": {
       "title": "Modo de Chat por Voz",

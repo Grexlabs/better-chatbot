@@ -271,7 +271,9 @@
       "workspace": "Workspace",
       "openWorkspace": "Open Workspace Browser",
       "workspaceHelp": "How to use Workspace",
-      "workspaceInfo": "Use file tools to create, read, edit, and manage files in your workspace. Files are stored securely in the cloud."
+      "workspaceInfo": "Use file tools to create, read, edit, and manage files in your workspace. Files are stored securely in the cloud.",
+      "webSearchError": "Couldn't search the web",
+      "viewSources": "View sources"
     },
     "VoiceChat": {
       "title": "Voice Chat Mode",

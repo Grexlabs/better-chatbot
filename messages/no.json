@@ -270,7 +270,9 @@
       "workspace": "Arbeidsområde",
       "openWorkspace": "Åpne arbeidsområdeutforsker",
       "workspaceHelp": "Hvordan bruke arbeidsområdet",
-      "workspaceInfo": "Bruk filverktøy for å opprette, lese, redigere og administrere filer i arbeidsområdet ditt. Filer lagres sikkert i skyen."
+      "workspaceInfo": "Bruk filverktøy for å opprette, lese, redigere og administrere filer i arbeidsområdet ditt. Filer lagres sikkert i skyen.",
+      "webSearchError": "Kunne ikke søke på nettet",
+      "viewSources": "Se kilder"
     },
     "VoiceChat": {
       "title": "Talechat-modus",

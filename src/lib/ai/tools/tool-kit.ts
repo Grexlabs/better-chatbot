@@ -2,8 +2,8 @@ import { createPieChartTool } from "./visualization/create-pie-chart";
 import { createBarChartTool } from "./visualization/create-bar-chart";
 import { createLineChartTool } from "./visualization/create-line-chart";
 import { createTableTool } from "./visualization/create-table";
-import { googleSearchTool } from "./web/duckduckgo-search";
 import { bingSearchTool } from "./web/bing-search";
+import { tavilySearchTool } from "./web/tavily-search";
 import { webScrapTool } from "./web/web-scrap";
 import { askUserTool } from "./interaction/ask-user";
 import { AppDefaultToolkit, DefaultToolName } from ".";
@@ -43,7 +43,7 @@ export const APP_DEFAULT_TOOL_KIT: Record<
     [DefaultToolName.CreateTable]: createTableTool,
   },
   [AppDefaultToolkit.WebSearch]: {
-    [DefaultToolName.WebSearch]: googleSearchTool,
+    [DefaultToolName.WebSearch]: tavilySearchTool,
     [DefaultToolName.BingSearch]: bingSearchTool,
   },
   [AppDefaultToolkit.Http]: {

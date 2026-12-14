@@ -151,7 +151,9 @@
       "workspace": "Espace de travail",
       "openWorkspace": "Ouvrir l'explorateur d'espace de travail",
       "workspaceHelp": "Comment utiliser l'espace de travail",
-      "workspaceInfo": "Utilisez les outils de fichiers pour créer, lire, modifier et gérer les fichiers dans votre espace de travail. Les fichiers sont stockés de manière sécurisée dans le cloud."
+      "workspaceInfo": "Utilisez les outils de fichiers pour créer, lire, modifier et gérer les fichiers dans votre espace de travail. Les fichiers sont stockés de manière sécurisée dans le cloud.",
+      "webSearchError": "Impossible de rechercher sur le web",
+      "viewSources": "Voir les sources"
     },
     "VoiceChat": {
       "title": "Mode Chat Vocal",

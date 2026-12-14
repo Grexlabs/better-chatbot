@@ -1,5 +1,10 @@
 import { customModelProvider } from "lib/ai/models";
 
+const PROVIDER_LABELS: Record<string, string> = {
+  kilogateway: "Kilo Gateway",
+  freeai: "Free.ai",
+};
+
 export const GET = async () => {
   return Response.json(
     customModelProvider.modelsInfo
@@ -9,7 +14,7 @@ export const GET = async () => {
         return 0;
       })
       .map(({ provider, ...rest }) => ({
-        provider: "Kilo Gateway",
+        provider: PROVIDER_LABELS[provider] ?? provider,
         ...rest,
       })),
   );

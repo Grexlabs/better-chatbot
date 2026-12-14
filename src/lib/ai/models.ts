@@ -31,6 +31,57 @@ const kilogateway = createOpenAICompatible({
   fetch: stripAuthFetch,
 });
 
+// Keyless OpenAI-compatible backup gateway.
+// Verified: no API key, no observed rate limit, returns both a `reasoning`
+// field and `tool_calls` in the same response.
+const freeai = createOpenAICompatible({
+  name: "freeai",
+  baseURL: "https://api.free.ai/v1",
+  apiKey: "anonymous",
+  fetch: stripAuthFetch,
+});
+
+type FallbackModel = LanguageModel;
+
+const withBackup = (
+  primary: LanguageModel,
+  backup: LanguageModel,
+): FallbackModel => {
+  const p = primary as any;
+  const b = backup as any;
+
+  // Prototype delegation keeps every property/method of the primary model
+  // (specificationVersion, provider, modelId, config, ...) intact while we
+  // shadow only the two transport methods.
+  const wrapped: any = Object.create(p);
+
+  wrapped.doGenerate = async (options: any) => {
+    try {
+      return await p.doGenerate(options);
+    } catch (primaryError) {
+      try {
+        return await b.doGenerate(options);
+      } catch {
+        throw primaryError;
+      }
+    }
+  };
+
+  wrapped.doStream = async (options: any) => {
+    try {
+      return await p.doStream(options);
+    } catch (primaryError) {
+      try {
+        return await b.doStream(options);
+      } catch {
+        throw primaryError;
+      }
+    }
+  };
+
+  return wrapped as LanguageModel;
+};
+
 const ollama = createOllama({
   baseURL: process.env.OLLAMA_BASE_URL || "http://localhost:11434/api",
 });
@@ -39,15 +90,29 @@ const groq = createGroq({
   apiKey: process.env.GROQ_API_KEY,
 });
 
+const freeaiModels = {
+  "Reasoning 4.5 Free": freeai("auto-reasoning"),
+  "DeepSeek R1 Free": freeai("deepseek-r1"),
+  "Qwen 4 Fast Free": freeai("auto-fast"),
+};
+
+// Every Kilo model falls back to Free.ai when the primary route fails.
+const backupModel = freeaiModels["Reasoning 4.5 Free"];
+
 const kilogatewayModels = {
-  "Nemotron 3 Ultra Free": kilogateway(
-    "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "Nemotron 3 Ultra Free": withBackup(
+    kilogateway("nvidia/nemotron-3-ultra-550b-a55b:free"),
+    backupModel,
   ),
-  "StepFun 3.7 Flash Free": kilogateway("stepfun/step-3.7-flash:free"),
+  "StepFun 3.7 Flash Free": withBackup(
+    kilogateway("stepfun/step-3.7-flash:free"),
+    backupModel,
+  ),
 };
 
 const staticModels = {
   kilogateway: kilogatewayModels,
+  freeai: freeaiModels,
   openai: {
     "gpt-4.1": openai("gpt-4.1"),
     "gpt-4.1-mini": openai("gpt-4.1-mini"),
@@ -187,9 +252,35 @@ export const getFilePartSupportedMimeTypes = (model: LanguageModel) => {
 
 const fallbackModel = kilogatewayModels["Nemotron 3 Ultra Free"];
 
+const visibleProviders = new Set(["kilogateway", "freeai"]);
+
+// The models API returns display labels ("Kilo Gateway", "Free.ai") and the
+// frontend round-trips that same string back as `chatModel.provider`, so we
+// have to resolve labels -> internal ids here or every selection silently
+// falls back to the default model.
+const providerLabelToId: Record<string, string> = {
+  "Kilo Gateway": "kilogateway",
+  "Free.ai": "freeai",
+};
+
+const normalizeKey = (value: string) =>
+  value.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+const providerIds = Object.keys(allModels);
+
+const resolveProviderId = (provider: string): string => {
+  if (!provider) return "kilogateway";
+  if (providerLabelToId[provider]) return providerLabelToId[provider];
+  if (allModels[provider as keyof typeof allModels]) return provider;
+  const wanted = normalizeKey(provider);
+  return (
+    providerIds.find((id) => normalizeKey(id) === wanted) ?? provider
+  );
+};
+
 export const customModelProvider = {
   modelsInfo: Object.entries(allModels)
-    .filter(([provider]) => provider === "kilogateway")
+    .filter(([provider]) => visibleProviders.has(provider))
     .map(([provider, models]) => ({
       provider,
       models: Object.entries(models).map(([name, model]) => ({
@@ -206,6 +297,11 @@ export const customModelProvider = {
         allModels["kilogateway"]?.["Nemotron 3 Ultra Free"] || fallbackModel
       );
     }
-    return allModels[model.provider]?.[model.model] || fallbackModel;
+    const providerId = resolveProviderId(model.provider);
+    return (
+      (allModels as Record<string, Record<string, LanguageModel>>)[providerId]?.[
+        model.model
+      ] || fallbackModel
+    );
   },
 };

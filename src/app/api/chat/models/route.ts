@@ -2,7 +2,7 @@ import { customModelProvider } from "lib/ai/models";
 
 const PROVIDER_LABELS: Record<string, string> = {
   kilogateway: "Kilo Gateway",
-  freeai: "Free.ai",
+  ovh: "OVHcloud",
 };
 
 export const GET = async () => {

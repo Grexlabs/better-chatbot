@@ -31,12 +31,13 @@ const kilogateway = createOpenAICompatible({
   fetch: stripAuthFetch,
 });
 
-// Keyless OpenAI-compatible backup gateway.
-// Verified: no API key, no observed rate limit, returns both a `reasoning`
-// field and `tool_calls` in the same response.
-const freeai = createOpenAICompatible({
-  name: "freeai",
-  baseURL: "https://api.free.ai/v1",
+// Keyless OpenAI-compatible backup gateway (OVHcloud AI Endpoints).
+// Verified: no API key, returns a `reasoning` field and `tool_calls` in the
+// same response, ~1s latency. Anonymous tier is 2 req/min per IP per model,
+// which is enough for fallback duty behind Kilo Gateway.
+const ovh = createOpenAICompatible({
+  name: "ovh",
+  baseURL: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
   apiKey: "anonymous",
   fetch: stripAuthFetch,
 });
@@ -90,14 +91,13 @@ const groq = createGroq({
   apiKey: process.env.GROQ_API_KEY,
 });
 
-const freeaiModels = {
-  "Reasoning 4.5 Free": freeai("auto-reasoning"),
-  "DeepSeek R1 Free": freeai("deepseek-r1"),
-  "Qwen 4 Fast Free": freeai("auto-fast"),
+const backupModels = {
+  "GPT-OSS 120B Free": ovh("gpt-oss-120b"),
+  "GPT-OSS 20B Free": ovh("gpt-oss-20b"),
 };
 
-// Every Kilo model falls back to Free.ai when the primary route fails.
-const backupModel = freeaiModels["Reasoning 4.5 Free"];
+// Every Kilo model falls back to OVHcloud when the primary route fails.
+const backupModel = backupModels["GPT-OSS 120B Free"];
 
 const kilogatewayModels = {
   "Nemotron 3 Ultra Free": withBackup(
@@ -112,7 +112,7 @@ const kilogatewayModels = {
 
 const staticModels = {
   kilogateway: kilogatewayModels,
-  freeai: freeaiModels,
+  ovh: backupModels,
   openai: {
     "gpt-4.1": openai("gpt-4.1"),
     "gpt-4.1-mini": openai("gpt-4.1-mini"),
@@ -254,15 +254,15 @@ export const getFilePartSupportedMimeTypes = (model: LanguageModel) => {
 
 const fallbackModel = kilogatewayModels["Nemotron 3 Ultra Free"];
 
-const visibleProviders = new Set(["kilogateway", "freeai"]);
+const visibleProviders = new Set(["kilogateway", "ovh"]);
 
-// The models API returns display labels ("Kilo Gateway", "Free.ai") and the
+// The models API returns display labels ("Kilo Gateway", "OVHcloud") and the
 // frontend round-trips that same string back as `chatModel.provider`, so we
 // have to resolve labels -> internal ids here or every selection silently
 // falls back to the default model.
 const providerLabelToId: Record<string, string> = {
   "Kilo Gateway": "kilogateway",
-  "Free.ai": "freeai",
+  OVHcloud: "ovh",
 };
 
 const normalizeKey = (value: string) =>

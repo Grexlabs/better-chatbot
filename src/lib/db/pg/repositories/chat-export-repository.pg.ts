@@ -115,7 +115,14 @@ export const pgChatExportRepository: ChatExportRepository = {
         eq(ChatExportCommentTable.exportId, ChatExportTable.id),
       )
       .where(eq(ChatExportTable.exporterId, exporterId))
-      .groupBy(ChatExportTable.id)
+      .groupBy(
+        ChatExportTable.id,
+        ChatExportTable.title,
+        ChatExportTable.exporterId,
+        ChatExportTable.originalThreadId,
+        ChatExportTable.exportedAt,
+        ChatExportTable.expiresAt,
+      )
       .orderBy(sql`${ChatExportTable.exportedAt} DESC`);
 
     return result.map((row) => ({

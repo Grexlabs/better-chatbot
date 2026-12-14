@@ -42,7 +42,14 @@ export const pgArchiveRepository: ArchiveRepository = {
         eq(ArchiveTable.id, ArchiveItemTable.archiveId),
       )
       .where(eq(ArchiveTable.userId, userId))
-      .groupBy(ArchiveTable.id)
+      .groupBy(
+        ArchiveTable.id,
+        ArchiveTable.name,
+        ArchiveTable.description,
+        ArchiveTable.userId,
+        ArchiveTable.createdAt,
+        ArchiveTable.updatedAt,
+      )
       .orderBy(ArchiveTable.updatedAt);
 
     return result.map((row) => ({

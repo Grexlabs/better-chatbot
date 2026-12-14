@@ -27,7 +27,7 @@ const stripAuthFetch: typeof globalThis.fetch = async (input, init) => {
 const kilogateway = createOpenAICompatible({
   name: "kilogateway",
   baseURL: "https://api.kilo.ai/api/gateway/v1",
-  apiKey: "none",
+  apiKey: "anonymous",
   fetch: stripAuthFetch,
 });
 

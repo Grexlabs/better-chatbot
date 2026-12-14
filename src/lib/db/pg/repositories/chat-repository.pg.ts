@@ -96,7 +96,12 @@ export const pgChatRepository: ChatRepository = {
         eq(ChatThreadTable.id, ChatMessageTable.threadId),
       )
       .where(eq(ChatThreadTable.userId, userId))
-      .groupBy(ChatThreadTable.id)
+      .groupBy(
+        ChatThreadTable.id,
+        ChatThreadTable.title,
+        ChatThreadTable.createdAt,
+        ChatThreadTable.userId,
+      )
       .orderBy(desc(sql`last_message_at`));
 
     return threadWithLatestMessage.map((row) => {

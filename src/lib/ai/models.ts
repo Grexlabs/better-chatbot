@@ -99,13 +99,22 @@ const backupModels = {
 // Every Kilo model falls back to OVHcloud when the primary route fails.
 const backupModel = backupModels["GPT-OSS 120B Free"];
 
+// Ordered fastest-first: the UI defaults to models[0].
+// Benchmarked end-to-end (tool calling + reasoning verified on each):
+//   lightning ~1.3s, nano-omni ~1.8s, auto/small ~2.5s, ultra ~35s.
+// `stepfun/step-3.7-flash:free` was removed — it now returns HTTP 404.
 const kilogatewayModels = {
-  "Nemotron 3 Ultra Free": withBackup(
-    kilogateway("nvidia/nemotron-3-ultra-550b-a55b:free"),
+  "Nemotron 3.5 Lightning Free": withBackup(
+    kilogateway("nvidia/nemotron-3.5-lightning:free"),
     backupModel,
   ),
-  "StepFun 3.7 Flash Free": withBackup(
-    kilogateway("stepfun/step-3.7-flash:free"),
+  "Nemotron Nano Omni Free": withBackup(
+    kilogateway("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"),
+    backupModel,
+  ),
+  "Kilo Auto Small Free": withBackup(kilogateway("kilo-auto/small"), backupModel),
+  "Nemotron 3 Ultra Free": withBackup(
+    kilogateway("nvidia/nemotron-3-ultra-550b-a55b:free"),
     backupModel,
   ),
 };
@@ -252,7 +261,7 @@ export const getFilePartSupportedMimeTypes = (model: LanguageModel) => {
   return staticFilePartSupportByModel.get(model) ?? [];
 };
 
-const fallbackModel = kilogatewayModels["Nemotron 3 Ultra Free"];
+const fallbackModel = kilogatewayModels["Nemotron 3.5 Lightning Free"];
 
 const visibleProviders = new Set(["kilogateway", "ovh"]);
 
@@ -299,7 +308,8 @@ export const customModelProvider = {
   getModel: (model?: ChatModel): LanguageModel => {
     if (!model) {
       return (
-        allModels["kilogateway"]?.["Nemotron 3 Ultra Free"] || fallbackModel
+        allModels["kilogateway"]?.["Nemotron 3.5 Lightning Free"] ||
+        fallbackModel
       );
     }
     const providerId = resolveProviderId(model.provider);

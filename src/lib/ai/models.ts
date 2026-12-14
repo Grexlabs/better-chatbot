@@ -242,8 +242,10 @@ export const isToolCallUnsupportedModel = (model: LanguageModel) => {
   return allUnsupportedModels.has(model as LanguageModelV2);
 };
 
-const isImageInputUnsupportedModel = (model: LanguageModelV2) => {
-  return !Object.values(staticSupportImageInputModels).includes(model);
+const isImageInputUnsupportedModel = (model: LanguageModel) => {
+  return !(Object.values(staticSupportImageInputModels) as LanguageModel[]).includes(
+    model,
+  );
 };
 
 export const getFilePartSupportedMimeTypes = (model: LanguageModel) => {
@@ -283,12 +285,15 @@ export const customModelProvider = {
     .filter(([provider]) => visibleProviders.has(provider))
     .map(([provider, models]) => ({
       provider,
-      models: Object.entries(models).map(([name, model]) => ({
-        name,
-        isToolCallUnsupported: isToolCallUnsupportedModel(model),
-        isImageInputUnsupported: isImageInputUnsupportedModel(model),
-        supportedFileMimeTypes: [...getFilePartSupportedMimeTypes(model)],
-      })),
+      models: Object.entries(models).map(([name, model]) => {
+        const entry = model as LanguageModel;
+        return {
+          name,
+          isToolCallUnsupported: isToolCallUnsupportedModel(entry),
+          isImageInputUnsupported: isImageInputUnsupportedModel(entry),
+          supportedFileMimeTypes: [...getFilePartSupportedMimeTypes(entry)],
+        };
+      }),
       hasAPIKey: true,
     })),
   getModel: (model?: ChatModel): LanguageModel => {

@@ -2,6 +2,7 @@ import { customModelProvider } from "lib/ai/models";
 
 const PROVIDER_LABELS: Record<string, string> = {
   kilogateway: "Kilo Gateway",
+  llmchat: "LLMChat",
   ovh: "OVHcloud",
 };
 

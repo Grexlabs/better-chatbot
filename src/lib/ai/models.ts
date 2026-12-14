@@ -42,6 +42,64 @@ const ovh = createOpenAICompatible({
   fetch: stripAuthFetch,
 });
 
+// Keyless Cloudflare-Workers relay (llmchat.in).
+// The AI SDK always POSTs `${baseURL}/chat/completions`, but this upstream
+// only accepts `POST /inference/stream` with the model passed as a *query*
+// parameter, so we rewrite the request here. It speaks real OpenAI chunks
+// (`object: chat.completion.chunk`) with `delta.reasoning` for thinking and
+// streamed `tool_calls` + `finish_reason: "tool_calls"`. Verified: no key,
+// no Origin/Referer required, 25/25 rapid requests succeeded (no rate limit),
+// TTFB ~1.1-1.7s. Non-stream replies are wrapped in `{result: {...}}`, so we
+// unwrap those too in case anything calls `doGenerate`.
+const llmchatFetch: typeof globalThis.fetch = async (input, init) => {
+  let model: string | undefined;
+  let streaming = false;
+  try {
+    const raw = typeof init?.body === "string" ? init.body : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      model = parsed?.model;
+      streaming = parsed?.stream === true;
+    }
+  } catch {
+    model = undefined;
+  }
+
+  const headers = new Headers(init?.headers);
+  headers.delete("authorization");
+  headers.set("accept", streaming ? "text/event-stream" : "application/json");
+
+  const target = new URL("https://llmchat.in/inference/stream");
+  if (model) target.searchParams.set("model", model);
+
+  const res = await fetch(target, { ...init, headers });
+
+  if (!streaming) {
+    const text = await res.text();
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed?.result?.choices) {
+        return new Response(JSON.stringify(parsed.result), {
+          status: res.status,
+          headers: res.headers,
+        });
+      }
+    } catch {
+      // fall through and return the original body
+    }
+    return new Response(text, { status: res.status, headers: res.headers });
+  }
+
+  return res;
+};
+
+const llmchat = createOpenAICompatible({
+  name: "llmchat",
+  baseURL: "https://llmchat.in/inference",
+  apiKey: "anonymous",
+  fetch: llmchatFetch,
+});
+
 type FallbackModel = LanguageModel;
 
 const withBackup = (
@@ -96,12 +154,29 @@ const backupModels = {
   "GPT-OSS 20B Free": ovh("gpt-oss-20b"),
 };
 
-// Every Kilo model falls back to OVHcloud when the primary route fails.
-const backupModel = backupModels["GPT-OSS 120B Free"];
+// Every Kilo model falls back to this when the primary route fails. llmchat
+// is used instead of OVHcloud because it is not rate limited (25/25 rapid
+// requests succeeded) and it answers in ~1.5s, vs OVH's 2 req/min per model.
+const llmchatModels = {
+  "Qwen3.8 27B Free": llmchat("@cf/qwen/qwen3.8-27b"),
+  "Gemma4 26B Free": llmchat("@cf/google/gemma-4-26b-a4b-it"),
+  "Llama 4 Scout Free": llmchat("@cf/meta/llama-4-scout-17b-16e-instruct"),
+  "Llama 3.3 70B Free": llmchat("@cf/meta/llama-3.3-70b-instruct-fp8-fast"),
+  "Qwen2.5 Coder 32B Free": llmchat("@cf/qwen/qwen2.5-coder-32b-instruct"),
+};
 
-// Ordered fastest-first: the UI defaults to models[0].
-// Benchmarked end-to-end (tool calling + reasoning verified on each):
-//   lightning ~1.3s, nano-omni ~1.8s, auto/small ~2.5s, ultra ~35s.
+// Ordered fastest-first (raw upstream TTFB/total):
+//   qwen3.8-27b ~1.2s + thinking, gemma-4 ~1.5s + thinking,
+//   llama-4-scout ~1.1s (tools, no thinking), llama-3.3 ~1.2s, coder ~1.3s.
+// Models still listed in the upstream bundle but returning HTTP 5028
+// "Model has been deprecated" were dropped: deepseek-r1-distill-qwen-32b,
+// qwq-32b, qwen3-30b-a3b-fp8, glm-5.2, kimi-k2.5, kimi-k2.7-code,
+// nemotron-3-120b-a12b, llama-3.2-1b-instruct.
+const backupModel = llmchatModels["Llama 4 Scout Free"];
+
+// Kilo Gateway is the primary provider; the UI defaults to models[0].
+// Ordered fastest-first (app-measured): lightning ~4.1s total, nano-omni
+// ~1.8s upstream, auto/small ~2.5s upstream, ultra ~35s upstream.
 // `stepfun/step-3.7-flash:free` was removed — it now returns HTTP 404.
 const kilogatewayModels = {
   "Nemotron 3.5 Lightning Free": withBackup(
@@ -121,6 +196,7 @@ const kilogatewayModels = {
 
 const staticModels = {
   kilogateway: kilogatewayModels,
+  llmchat: llmchatModels,
   ovh: backupModels,
   openai: {
     "gpt-4.1": openai("gpt-4.1"),
@@ -263,14 +339,15 @@ export const getFilePartSupportedMimeTypes = (model: LanguageModel) => {
 
 const fallbackModel = kilogatewayModels["Nemotron 3.5 Lightning Free"];
 
-const visibleProviders = new Set(["kilogateway", "ovh"]);
+const visibleProviders = new Set(["kilogateway", "llmchat", "ovh"]);
 
-// The models API returns display labels ("Kilo Gateway", "OVHcloud") and the
+// The models API returns display labels ("Kilo Gateway", "LLMChat") and the
 // frontend round-trips that same string back as `chatModel.provider`, so we
 // have to resolve labels -> internal ids here or every selection silently
 // falls back to the default model.
 const providerLabelToId: Record<string, string> = {
   "Kilo Gateway": "kilogateway",
+  LLMChat: "llmchat",
   OVHcloud: "ovh",
 };
 

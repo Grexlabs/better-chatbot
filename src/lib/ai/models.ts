@@ -46,18 +46,53 @@ const ovh = createOpenAICompatible({
 // schema rejects: every chunk carries `p` / `usage.neurons`, choices carry
 // `token_ids` / `stop_reason`, and the stream ends with a bare
 // `{"response":"","usage":{...}}` object that has no `id`/`object`/`choices`
-// (that final one is what surfaced as `Type validation failed`). We rewrite
-// chunks on the fly so nothing is buffered — TTFB is preserved.
-const sanitizeSse = (res: Response, model?: string): Response => {
+// (that final one surfaced as `Type validation failed`). We rewrite chunks on
+// the fly so nothing is buffered beyond the first line — TTFB is preserved.
+//
+// Upstream failures are worse than malformed: it answers quota/credit errors
+// with HTTP 200, `content-type: text/event-stream`, and a bare JSON body.
+// Fed to the SDK that silently produces zero text with
+// `finishReason: "unknown"`, so we peek at the first line and throw instead.
+const sanitizeSse = async (
+  res: Response,
+  model?: string,
+): Promise<Response> => {
   const body = res.body;
   if (!body) return res;
 
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+
+  // Peek until the first newline (or EOF) to tell SSE apart from JSON.
+  let buffer = "";
+  for (;;) {
+    if (buffer.includes("\n")) break;
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    if (buffer.length > 65536) break;
+  }
+
+  if (buffer.trimStart().startsWith("{")) {
+    const raw = buffer.trim();
+    await reader.cancel().catch(() => undefined);
+    let message = "Upstream LLM request failed";
+    try {
+      const parsed = JSON.parse(raw);
+      message =
+        parsed?.errors?.[0]?.message ||
+        parsed?.message ||
+        parsed?.error?.message ||
+        message;
+    } catch {
+      message = raw.slice(0, 300) || message;
+    }
+    throw new Error(message);
+  }
+
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
   const writer = writable.getWriter();
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
-
-  let buffer = "";
   let meta = { id: "", created: 0, model: "" };
 
   const clean = (line: string): string | null => {
@@ -112,12 +147,8 @@ const sanitizeSse = (res: Response, model?: string): Response => {
   };
 
   (async () => {
-    const reader = body.getReader();
     try {
       for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
         let nl = buffer.indexOf("\n");
         while (nl >= 0) {
           const line = buffer.slice(0, nl);
@@ -126,6 +157,9 @@ const sanitizeSse = (res: Response, model?: string): Response => {
           if (out !== null) await writer.write(encoder.encode(`${out}\n`));
           nl = buffer.indexOf("\n");
         }
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
       }
       if (buffer) {
         const out = clean(buffer);
@@ -178,16 +212,25 @@ const llmchatFetch: typeof globalThis.fetch = async (input, init) => {
 
   if (!streaming) {
     const text = await res.text();
+    let parsed: any = null;
     try {
-      const parsed = JSON.parse(text);
-      if (parsed?.result?.choices) {
-        return new Response(JSON.stringify(parsed.result), {
-          status: res.status,
-          headers: res.headers,
-        });
-      }
+      parsed = JSON.parse(text);
     } catch {
-      // fall through and return the original body
+      parsed = null;
+    }
+    if (parsed?.result?.choices) {
+      return new Response(JSON.stringify(parsed.result), {
+        status: res.status,
+        headers: res.headers,
+      });
+    }
+    if (parsed?.errors?.length || parsed?.message || parsed?.error) {
+      throw new Error(
+        parsed?.errors?.[0]?.message ||
+          parsed?.message ||
+          parsed?.error?.message ||
+          "Upstream LLM request failed",
+      );
     }
     return new Response(text, { status: res.status, headers: res.headers });
   }
